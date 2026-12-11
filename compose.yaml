@@ -1,0 +1,52 @@
+# The honeypot has no external network route. A gateway exposes only the two
+# required Ollama API endpoints to its internal Docker network.
+services:
+  ollama-gateway:
+    image: nginx:alpine
+    user: "101:101"
+    depends_on: [honeypot, dashboard]
+    ports:
+      - "127.0.0.1:${SSH_BIND_PORT:-2222}:2222"
+      - "127.0.0.1:${DASHBOARD_BIND_PORT:-8501}:8501"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [model, isolated]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx, /var/run]
+    mem_limit: 64m
+  honeypot:
+    build: .
+    environment:
+      HONEYTRAP_HOST: 0.0.0.0
+      OLLAMA_URL: http://ollama-gateway:11435
+      OLLAMA_MODEL: qwen3:4b
+    volumes: [events:/app/data]
+    networks: [isolated]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1
+  dashboard:
+    build: .
+    command: [python, -m, streamlit, run, dashboard.py, --server.address=0.0.0.0]
+    volumes: [events:/app/data]
+    networks: [isolated]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    cpus: 1
+volumes:
+  events:
+networks:
+  isolated:
+    internal: true
+  model:
